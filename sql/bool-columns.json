@@ -1,0 +1,52 @@
+{
+  "bs_vehicle_dayz_state": [
+    "locked",
+    "scrapped",
+    "world_spawn"
+  ],
+  "bs_zombie_kills": [
+    "headshot"
+  ],
+  "bs_vehicles": [
+    "locked",
+    "stored",
+    "scrapped",
+    "world_spawn"
+  ],
+  "bs_faction_registry": [
+    "is_config"
+  ],
+  "bs_zombie_campaign": [
+    "victory"
+  ],
+  "bs_sanctions": [
+    "issued_admin"
+  ],
+  "bs_faction_missions": [
+    "done"
+  ],
+  "bs_build_pieces": [
+    "built"
+  ],
+  "bs_pass_season": [
+    "closed"
+  ],
+  "bs_pass_vehicles": [
+    "delivered"
+  ],
+  "bs_tutorial_progress": [
+    "needs_pick",
+    "offered",
+    "completed",
+    "kit_given",
+    "mission_done",
+    "skipped",
+    "mission_claimed"
+  ],
+  "bs_convoy_routes": [
+    "enabled"
+  ],
+  "bs_k9_dogs": [
+    "is_out"
+  ]
+}

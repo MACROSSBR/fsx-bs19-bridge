@@ -1,0 +1,37 @@
+# Upstream Feedback Log for `fsx-framework` (`fsx-core` v1.0.3)
+
+Findings gathered during **Onda 0** of integrating **BS19 (`Arcainex/bs19` v1.2.1)** on top of **`fsx-core` v1.0.3** (without modifying upstream source). Each item below is a concrete candidate for an Issue or PR to `fsx-framework`.
+
+---
+
+## 1. `MAX_CONFIG_BYTES = 64 KiB` on `fsx.toml` & `resource_policy`
+- **Where:** `crates/fsx-server/src/config.rs:25` and `crates/fsx-server/src/config_policy.rs`.
+- **Finding:** Both `fsx.toml` and `resources.approved.toml` are capped at **65,536 bytes**. Using inline TOML tables, 248 BS19 items already consume **30,874 bytes (~47% of the cap)** before adding stashes, shops, offers, groups, and crafting/job packs. Adding a 500-item catalog or verbose multi-line TOML definitions would hit the hard cap immediately.
+- **Suggestion / PR idea:** Support optional `items_file = "items.toml"` (or raising the catalog limit / splitting `[[catalog]]` files with checksum verification), similar to how `resource_policy = "resources.approved.toml"` is already split out.
+
+## 2. `fsx_hud` Manifest & `status.adjust` Durable Grant Requirement
+- **Where:** `fsx-hud/fsx_hud/fxmanifest.lua` vs `fsx-server check` validation.
+- **Finding:** `fsx_hud` declares `fsx_grants { 'status.read', 'status.adjust', 'groups.read' }`, while `fsx-server.exe check` (v1.0.3) rejects any resource with durable grant `status.adjust` unless it **also** declares `operation.read` and `operation.resolve`.
+- **Suggestion / PR idea:** Add `operation.read` and `operation.resolve` to `fsx_hud`'s `fsx_grants` manifest (and/or remove `status.adjust` if HUD only reads status).
+
+## 3. `identity.starter.money` Rejects Zero Values (`bank = "0"`)
+- **Where:** `fsx-server check` config validation for `[identity.starter]`.
+- **Finding:** Writing `money = { cash = "250", bank = "0" }` fails with `identity.starter.money.bank: must be a positive minor-unit amount`.
+- **Suggestion / PR idea:** Either document explicitly in `docs/configuration.md` that `0` entries must be omitted, or silently ignore `"0"` entries in config validation to reduce friction when generating configs from other frameworks.
+
+## 4. `MAX_STACK = 100` & `mass_g` Zero-Weight Currencies
+- **Where:** `crates/fsx-domain/src/inventory.rs`.
+- **Finding:** Frameworks like BS19 define high-stack tokens/ammo/currency items (`vip_coin` with `stack = 500`, `weight = 0.0`). In `fsx-core`, `stack_limit` is capped at `100` and mass is clamped to positive integer grams.
+- **Suggestion / PR idea:** Document recommended patterns for migrating weightless/high-stack items (e.g., modeling tokens as an `[economy.accounts.*]` kind rather than inventory items, or raising `MAX_STACK` for fungible items).
+
+## 5. `item_instances` Canonical Metadata Restrictions (No Floats, Negatives, Nulls, or Deep Nesting)
+- **Where:** `crates/fsx-domain/src/items.rs`.
+- **Finding:** FSX enforces strict canonical metadata (`<= 1024` bytes, keys `[a-z0-9_]` 1–32 chars, no floats, no negatives, no nulls, nesting depth <= 2). Existing FiveM frameworks frequently store float durability (`98.5`), camelCase keys (`serialNumber`), or nested attachment tables.
+- **Impact:** Bridges must run a sanitizer (`bs_inventory/server/sv_meta_guard.lua`) before calling `FSX.inventory.grant` / `setMetadata`.
+- **Suggestion / PR idea:** Publish a tiny official helper module in `fsx_lib` or `docs/scripting.md` showing canonical metadata normalization patterns for ecosystem migrations.
+
+## 6. Bridge-Friendly `character_id` Mapping & `onDelete` Cascade Pattern
+- **Observation:** `fsx-core` uses opaque TEXT `character_id`s, while nearly all legacy FiveM frameworks (ESX, QBCore/Qbox, BS19) assume numeric IDs or citizenids. Our `bs_fsx_char_map` table + `FSX.on('character.deleted')` cascade pattern solves this cleanly without touching `fsx-core`, and is worth documenting as a reference pattern for porting FiveM scripts to FSX.
+
+## 7. FXServer Node 22 Minor Version & `node:sqlite`
+- **Observation:** Because `fsx_core` targets `node_version '22'`, our zero-MySQL `fsx_oxmysql_sqlite` package uses Node's built-in `node:sqlite` (`DatabaseSync`). On local Node 26.13.0 it works out-of-the-box with zero native deps. Once tested on FXServer artifacts, we should confirm the exact bundled Node 22 minor version (22.13+ has unflagged `node:sqlite`) and document it for the community.
