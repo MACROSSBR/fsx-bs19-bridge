@@ -33,5 +33,14 @@ Findings gathered during **Onda 0** of integrating **BS19 (`Arcainex/bs19` v1.2.
 ## 6. Bridge-Friendly `character_id` Mapping & `onDelete` Cascade Pattern
 - **Observation:** `fsx-core` uses opaque TEXT `character_id`s, while nearly all legacy FiveM frameworks (ESX, QBCore/Qbox, BS19) assume numeric IDs or citizenids. Our `bs_fsx_char_map` table + `FSX.on('character.deleted')` cascade pattern solves this cleanly without touching `fsx-core`, and is worth documenting as a reference pattern for porting FiveM scripts to FSX.
 
-## 7. FXServer Node 22 Minor Version & `node:sqlite`
-- **Observation:** Because `fsx_core` targets `node_version '22'`, our zero-MySQL `fsx_oxmysql_sqlite` package uses Node's built-in `node:sqlite` (`DatabaseSync`). On local Node 26.13.0 it works out-of-the-box with zero native deps. Once tested on FXServer artifacts, we should confirm the exact bundled Node 22 minor version (22.13+ has unflagged `node:sqlite`) and document it for the community.
+## 7. FXServer Node 22 Minor Version, `node:sqlite` & Resource VFS Permission Model (Verified Live)
+- **Observation (verified live on FXServer Node `22.23.4`):**
+  - `require('node:sqlite')` works natively inside FXServer's `libnode22.dll` (emitting Node 22's standard `ExperimentalWarning: SQLite is an experimental feature`).
+  - However, FXServer's `c-scripting-node` enforces Node 22's `--permission` model backed by the resource VFS: `node:fs` access outside the resource directory throws `ERR_ACCESS_DENIED` (`Filesystem permission check ... no device found`). Keeping the SQLite file inside `resources/oxmysql/data/` and loading static `.sql`/`.json` files with FiveM's native `LoadResourceFile` resolves this cleanly with zero sidecar processes.
+  - FXServer's Node 22 loader resolves relative `require('./...')` against the resource root rather than the script's directory; `fsx_oxmysql_sqlite` handles this with a `requireLocal` fallback.
+- **Suggestion / PR idea:** Worth calling out in `fsx-core` community extension docs that companion Node 22 resources storing local state should keep files inside their own resource directory (or use `LoadResourceFile`).
+
+## 8. `fsx-server check` Advisory for Removed `sv_endpointprivacy` ConVar
+- **Where:** `fsx-server.exe check` (v1.0.3) advisories.
+- **Finding:** Modern FXServer builds warn that `sv_endpointPrivacy` has been removed (player endpoints are no longer exposed on HTTP endpoints), while `fsx-server check` v1.0.3 still emits a warning advisory (`endpoint_privacy_off`) if `sv_endpointprivacy true` is absent from `server.cfg`.
+- **Suggestion / PR idea:** Gate or retire the `endpoint_privacy_off` advisory in `fsx-server check` for modern FXServer builds where the ConVar has been removed.
