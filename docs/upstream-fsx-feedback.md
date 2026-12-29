@@ -44,3 +44,28 @@ Findings gathered during **Onda 0** of integrating **BS19 (`Arcainex/bs19` v1.2.
 - **Where:** `fsx-server.exe check` (v1.0.3) advisories.
 - **Finding:** Modern FXServer builds warn that `sv_endpointPrivacy` has been removed (player endpoints are no longer exposed on HTTP endpoints), while `fsx-server check` v1.0.3 still emits a warning advisory (`endpoint_privacy_off`) if `sv_endpointprivacy true` is absent from `server.cfg`.
 - **Suggestion / PR idea:** Gate or retire the `endpoint_privacy_off` advisory in `fsx-server check` for modern FXServer builds where the ConVar has been removed.
+
+## 9. Character Creation (`fsx:choosing` / `fsx_appearance`) vs. `[status]` Decay & GTA Idle Camera
+- **Target repos:** `fsx-framework/fsx-core`, `fsx-framework/fsx-characters`, `fsx-framework/fsx-appearance`.
+- **Where:**
+  - `fsx-characters/fsx_characters/server/play.lua` (`Play.choose` calls `FSX.character.select(account, id)` before `Play.look` opens the appearance editor).
+  - `fsx-core/crates/fsx-domain/src/status.rs` (`current()` continuously decays hunger/thirst whenever `stored.selected == true`, with no pause state during character creation).
+  - `fsx-appearance/fsx_appearance/client/editor.lua` (does not call `InvalidateIdleCam()` / `InvalidateVehicleIdleCam()` while the editor is open).
+- **Finding:** Although `fsx_hud` suppresses starvation damage while `fsx:choosing == true` and `fsx_appearance` makes the ped invincible, backend `hunger`/`thirst` values keep decaying while a player spends time customizing their character, so a player can spawn into the world already drained or at `0%`. Additionally, GTA V's native idle camera is not reset inside the appearance editor loop.
+- **Suggestion / PR idea:** Pause `[status]` decay while the player is in the `looking` phase (e.g. a `status.pause` API or deferred selection/reset on initial look completion in `fsx_characters`), and call `InvalidateIdleCam()` / `InvalidateVehicleIdleCam()` periodically in `fsx_appearance/client/editor.lua`.
+
+---
+
+## Issue Batch Tracker (Grouped by FSX Repository)
+
+| # | Target Repository | Summary | Status |
+|---|---|---|---|
+| 1 | `fsx-framework/fsx-core` | `MAX_CONFIG_BYTES = 64 KiB` cap on `fsx.toml` & `resource_policy` | Pending batch submission |
+| 2 | `fsx-framework/fsx-hud` | `fsx_hud` declares `status.adjust` without `operation.read`/`operation.resolve` | Pending batch submission |
+| 3 | `fsx-framework/fsx-core` | `identity.starter.money` rejects `"0"` values | Pending batch submission |
+| 4 | `fsx-framework/fsx-core` | `MAX_STACK = 100` & positive integer `mass_g` migration guidance | Pending batch submission |
+| 5 | `fsx-framework/fsx-core` / `fsx_lib` | Canonical `item_instances` metadata sanitizer helper / docs | Pending batch submission |
+| 6 | `fsx-framework/fsx-core` | Reference pattern for legacy numeric `character_id` mapping & cascade | Pending batch submission |
+| 7 | `fsx-framework/fsx-core` | Docs note on FXServer Node 22 `--permission` VFS model for companion resources | Pending batch submission |
+| 8 | `fsx-framework/fsx-core` | `fsx-server check` advisory for removed `sv_endpointprivacy` ConVar | Pending batch submission |
+| 9 | `fsx-framework/fsx-core`, `fsx-framework/fsx-characters`, `fsx-framework/fsx-appearance` | Pause `[status]` decay during `looking` / character creation and reset GTA idle cam in `fsx_appearance` | Pending batch submission |

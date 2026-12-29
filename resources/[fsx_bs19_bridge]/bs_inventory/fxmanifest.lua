@@ -8,7 +8,7 @@ lua54 'yes'
 name 'bs_inventory'
 author 'FSX Community Bridge'
 description 'BS19 bs_inventory drop-in adapter powered by FSX.inventory and FSX.stash'
-version '0.1.0-fsx'
+version '0.2.0-fsx'
 
 fsx_sdk '>=1.0.0 <2.0.0'
 fsx_requires { 'inventory', 'shop', 'vehicles' }
@@ -28,6 +28,13 @@ shared_scripts {
     '@bs_core/shared/sh_util.lua',
     '@bs_core/shared/sh_bridge.lua',
     '@bs_core/shared/sh_services.lua',
+    'config/config_items.lua',
+    'config/config_items_custom_attachments.lua',
+    'config/config_items_crafting.lua',
+    'config/config_items_jobs.lua',
+    'config/config_items_darkzone.lua',
+    'config/config_clothing.lua',
+    'config/config_inventory.lua',
 }
 
 client_scripts {

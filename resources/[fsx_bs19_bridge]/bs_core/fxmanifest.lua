@@ -9,7 +9,7 @@ lua54 'yes'
 name 'bs_core'
 author 'FSX Community Bridge'
 description 'BS19 bs_core drop-in bridge powered by FSX Framework (100% SQLite)'
-version '0.1.0-fsx'
+version '0.2.0-fsx'
 
 fsx_sdk '>=1.0.0 <2.0.0'
 fsx_requires { 'identity', 'groups', 'economy', 'status', 'vehicles' }

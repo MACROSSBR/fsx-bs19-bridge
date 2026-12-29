@@ -95,6 +95,8 @@ FSX.on('character.deleted', function(e)
     CreateThread(function()
         local bsCharId = Identity.BsCharIdOf(fsxCharId)
         if bsCharId then
+            BS.DB.Update("DELETE FROM `bs_inventory_items` WHERE `inventory_id` IN (SELECT `id` FROM `bs_inventories` WHERE `owner_type` = 'character' AND `owner_id` = ?)", { tostring(bsCharId) })
+            BS.DB.Update("DELETE FROM `bs_inventories` WHERE `owner_type` = 'character' AND `owner_id` = ?", { tostring(bsCharId) })
             BS.DB.Update('DELETE FROM `bs_fsx_char_map` WHERE `bs_char_id` = ?', { bsCharId })
             CharIdByFsx[fsxCharId] = nil
             FsxByCharId[bsCharId] = nil

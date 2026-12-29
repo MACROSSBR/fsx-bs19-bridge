@@ -15,15 +15,16 @@ const OUT_DIR = path.join(ROOT, 'packages', 'fsx_bs19_bridge', 'sql');
 // Core tables owned authoritatively by fsx-core (excluded as real writable tables;
 // `bs_characters` is provided as a read-only SQLite VIEW over bs_fsx_char_map +
 // bs_character_progression so BS19 JOINs keep working with zero state duplication).
+// Native BS19 inventory tables (`bs_inventories`, `bs_inventory_items`,
+// `bs_item_definitions`) live in SQLite so 2D grid, backpacks, magazines,
+// clothing, medical tab, and attachments work identically to upstream BS19 while
+// FSX Core stays authoritative for identity, money, needs, vehicles, groups, and bans.
 const EXCLUDED_TABLES = new Set([
     'bs_migrations',
     'bs_users',
     'bs_characters',
     'bs_bans',
     'bs_transactions',
-    'bs_inventories',
-    'bs_inventory_items',
-    'bs_item_definitions',
 ]);
 
 function walkLua(dir, out = []) {
@@ -100,7 +101,7 @@ function normalizeCreateHeader(sql) {
     return sql.replace(/^CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)/i, 'CREATE TABLE IF NOT EXISTS ');
 }
 
-function main() {
+async function main() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
 
     const manualSqlPath = path.join(BS19_ROOT, 'SQL', 'bs19-manual-install.sql');
@@ -330,7 +331,7 @@ LEFT JOIN \`bs_character_progression\` p ON p.\`bs_char_id\` = m.\`bs_char_id\`;
     }
 
     // Load generated baseline into a temp in-memory SQLite DB to deduplicate existing columns cleanly
-    const { DatabaseSync } = require('node:sqlite');
+    const { DatabaseSync } = await import('node:sqlite');
     const tmpDb = new DatabaseSync(':memory:');
     tmpDb.exec(chunks.join('\n'));
     const existingCols = new Map();

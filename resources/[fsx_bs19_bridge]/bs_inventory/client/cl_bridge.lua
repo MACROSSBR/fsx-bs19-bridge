@@ -21,7 +21,24 @@ exports('CountLocal', function(itemId)
     end
     return total
 end)
-exports('ItemLabel', function(id) return tostring(id) end)
+exports('ItemLabel', function(id)
+    if id == nil or id == '' then return 'Item' end
+    local sid = tostring(id):lower():gsub('[^a-z0-9._-]', '_')
+    local inv = FSX and FSX.client and FSX.client.get('inventory')
+    if inv and inv.items then
+        for _, st in ipairs(inv.items) do
+            if (st.itemId == id or st.itemId == sid) and type(st.label) == 'string' and st.label ~= '' then
+                return st.label
+            end
+        end
+    end
+    local defs = Items and Items.Definitions
+    if defs then
+        local d = defs[id] or defs[sid]
+        if d and type(d.label) == 'string' and d.label ~= '' then return d.label end
+    end
+    return tostring(id):gsub('[_%-]+', ' '):gsub('^%l', string.upper)
+end)
 exports('ItemDescription', function() return '' end)
 exports('GetPlayerSettings', function() return {} end)
 exports('ApplyPlayerSettings', function() return true end)

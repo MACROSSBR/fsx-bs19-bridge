@@ -4,7 +4,7 @@
 -- DO NOT EDIT MANUALLY. Re-run the generator after updating upstream/bs19.
 --
 -- Core tables owned by fsx-core (world.sqlite3) are excluded here:
---   bs_migrations, bs_users, bs_characters, bs_bans, bs_transactions, bs_inventories, bs_inventory_items, bs_item_definitions
+--   bs_migrations, bs_users, bs_characters, bs_bans, bs_transactions
 -- Compatibility VIEW `bs_characters` exposes read-only projections over
 -- `bs_fsx_char_map` + `bs_character_progression` for BS19 SQL JOINs.
 -- ============================================================================
@@ -176,6 +176,57 @@ WHEN NEW.`updated_at` = OLD.`updated_at`
 BEGIN
     UPDATE `bs_character_stats` SET `updated_at` = CURRENT_TIMESTAMP WHERE `character_id` = NEW.`character_id`;
 END;
+
+-- Source: bs19-manual-install.sql
+CREATE TABLE IF NOT EXISTS `bs_inventories` (
+    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+    `owner_type` TEXT NOT NULL,
+    `owner_id` TEXT NOT NULL,
+    `label` TEXT NULL,
+    `grid_width` INTEGER NOT NULL DEFAULT 10 CHECK (`grid_width` >= 0),
+    `grid_height` INTEGER NOT NULL DEFAULT 6 CHECK (`grid_height` >= 0),
+    `max_weight` REAL NOT NULL DEFAULT 40,
+    `created_at` TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (`owner_type`, `owner_id`)
+);
+
+-- Source: bs19-manual-install.sql
+CREATE TABLE IF NOT EXISTS `bs_inventory_items` (
+    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+    `inventory_id` INTEGER NOT NULL CHECK (`inventory_id` >= 0),
+    `item` TEXT NOT NULL,
+    `amount` INTEGER NOT NULL DEFAULT 1 CHECK (`amount` >= 0),
+    `slot_x` INTEGER NOT NULL DEFAULT 0 CHECK (`slot_x` >= 0),
+    `slot_y` INTEGER NOT NULL DEFAULT 0 CHECK (`slot_y` >= 0),
+    `rotated` INTEGER NOT NULL DEFAULT 0,
+    `durability` REAL NULL,
+    `metadata` TEXT NULL,
+    `updated_at` TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS `idx_bs_inventory_items_ix_bs_items_inventory` ON `bs_inventory_items` (`inventory_id`);
+CREATE INDEX IF NOT EXISTS `idx_bs_inventory_items_ix_bs_items_item` ON `bs_inventory_items` (`item`);
+CREATE TRIGGER IF NOT EXISTS `trg_bs_inventory_items_updated_at` AFTER UPDATE ON `bs_inventory_items`
+WHEN NEW.`updated_at` = OLD.`updated_at`
+BEGIN
+    UPDATE `bs_inventory_items` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = NEW.`id`;
+END;
+
+-- Source: bs19-manual-install.sql
+CREATE TABLE IF NOT EXISTS `bs_item_definitions` (
+    `name` TEXT NOT NULL,
+    `label` TEXT NOT NULL,
+    `category` TEXT NOT NULL DEFAULT 'misc',
+    `weight` REAL NOT NULL DEFAULT 0.5,
+    `grid_w` INTEGER NOT NULL DEFAULT 1 CHECK (`grid_w` >= 0),
+    `grid_h` INTEGER NOT NULL DEFAULT 1 CHECK (`grid_h` >= 0),
+    `stack_size` INTEGER NOT NULL DEFAULT 1 CHECK (`stack_size` >= 0),
+    `usable` INTEGER NOT NULL DEFAULT 0,
+    `base_value` INTEGER NOT NULL DEFAULT 0 CHECK (`base_value` >= 0),
+    `icon` TEXT NULL,
+    `data` TEXT NULL,
+    PRIMARY KEY (`name`)
+);
+CREATE INDEX IF NOT EXISTS `idx_bs_item_definitions_ix_bs_itemdef_category` ON `bs_item_definitions` (`category`);
 
 -- Source: bs19-manual-install.sql
 CREATE TABLE IF NOT EXISTS `bs_crafting_known` (
@@ -1338,6 +1389,10 @@ ALTER TABLE `bs_vehicles` ADD COLUMN `stripped_at` TEXT NULL;
 ALTER TABLE `bs_vehicles` ADD COLUMN `mods` TEXT NULL;
 -- Runtime ALTER from bs_core/sql/016_faction_registry.sql
 ALTER TABLE `bs_faction_members` ADD COLUMN `rank` TEXT NOT NULL DEFAULT 'member';
+-- Runtime ALTER from bs_core/sql/017_inventory_grid.sql
+ALTER TABLE `bs_inventory_items` ADD COLUMN `grid_x` INTEGER NOT NULL DEFAULT 0;
+-- Runtime ALTER from bs_core/sql/017_inventory_grid.sql
+ALTER TABLE `bs_inventory_items` ADD COLUMN `grid_y` INTEGER NOT NULL DEFAULT 0;
 -- Runtime ALTER from bs_core/sql/029_vehicle_world.sql
 ALTER TABLE `bs_vehicles` ADD COLUMN `missing` TEXT NULL;
 -- Runtime ALTER from bs_core/sql/029_vehicle_world.sql

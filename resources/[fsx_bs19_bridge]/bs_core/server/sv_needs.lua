@@ -68,3 +68,35 @@ function BS.ChangeInfection(src, delta)
     end
     return ok
 end
+
+function Needs.CompensateCreatorTime(player, elapsedSec, isNew)
+    if not player or not player.actor then return false end
+    if isNew == true then
+        adjustStatus(player, 'hunger', 100.0, 'bs19_creator_new')
+        adjustStatus(player, 'thirst', 100.0, 'bs19_creator_new')
+        adjustStatus(player, 'infection', -100.0, 'bs19_creator_new')
+        player.needs.hunger = 100.0
+        player.needs.thirst = 100.0
+        player.needs.infection = 0.0
+        TriggerClientEvent(BS.Events.PlayerNeeds, player.source, player.needs)
+        return true
+    end
+    local elapsed = tonumber(elapsedSec)
+    if elapsed and elapsed > 1 then
+        local statuses = FSX.player(player.actor, 'status')
+        local scale = (Config.Bridge and Config.Bridge.statusScale) or 1000
+        if type(statuses) == 'table' then
+            for _, key in ipairs({ 'hunger', 'thirst' }) do
+                local st = statuses[key]
+                if type(st) == 'table' and st.active == true and tonumber(st.decayPerHour) and tonumber(st.decayPerHour) > 0 then
+                    local deltaPoints = (tonumber(st.decayPerHour) / scale) * (elapsed / 3600.0)
+                    if deltaPoints > 0.001 then
+                        adjustStatus(player, key, deltaPoints, 'bs19_creator_grace')
+                    end
+                end
+            end
+        end
+        return true
+    end
+    return false
+end

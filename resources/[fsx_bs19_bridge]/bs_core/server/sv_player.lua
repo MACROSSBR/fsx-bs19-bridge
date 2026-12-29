@@ -253,24 +253,94 @@ function BS.UnloadPlayer(src, reason)
 end
 
 -- Wire FSX lifecycle events -> BS19 lifecycle hooks
+local pendingLoads = {}
+
+local function isPlayerChoosing(src)
+    local ok, state = pcall(function()
+        local p = Player(src)
+        return p and p.state and p.state['fsx:choosing'] == true
+    end)
+    return ok and state == true
+end
+
+local function finalizePlayerLoad(src, actor, opts)
+    src = tonumber(src)
+    opts = opts or {}
+    if not src or not actor then return end
+
+    local existing = BS.Players[src]
+    if existing and existing.actor and existing.actor.sessionId == actor.sessionId then
+        if opts.isNew or (opts.elapsedSec and opts.elapsedSec > 1) then
+            BS.Needs.CompensateCreatorTime(existing, opts.elapsedSec or 0, opts.isNew == true)
+            existing.needs = readNeedsFromFsx(actor)
+            TriggerClientEvent(BS.Events.PlayerNeeds, src, existing.needs)
+        end
+        return
+    end
+
+    local p = BS.CreatePlayerFromFsx(src, actor)
+    if not p then return end
+
+    if opts.isNew or (opts.elapsedSec and opts.elapsedSec > 1) then
+        BS.Needs.CompensateCreatorTime(p, opts.elapsedSec or 0, opts.isNew == true)
+        if not opts.isNew then
+            p.needs = readNeedsFromFsx(actor)
+        end
+    end
+
+    -- Grant BS19 starter survival items once into native bs_inventory for newly created characters.
+    if opts.isNew and not p:GetMeta('starterItemsGranted') and GetResourceState('bs_inventory') == 'started' then
+        CreateThread(function()
+            Wait(1000)
+            if not BS.Players[src] or p:GetMeta('starterItemsGranted') then return end
+            pcall(function()
+                exports.bs_inventory:GiveItem(src, 'bandage', 2)
+                exports.bs_inventory:GiveItem(src, 'water_bottle', 1)
+                exports.bs_inventory:GiveItem(src, 'canned_food', 1)
+            end)
+            p:SetMeta('starterItemsGranted', true)
+            p:Save(true)
+        end)
+    end
+
+    TriggerEvent('bs_guard:allow', src, 'teleport', 20000)
+    TriggerClientEvent(BS.Events.PlayerLoaded, src, {
+        charId = p.charId, fsxCharId = p.fsxCharId, name = p.name,
+        firstName = p.firstName, lastName = p.lastName, gender = p.gender,
+        classId = p.classId, class = { id = p.classId, label = p.class.label, stats = p.class.stats },
+        level = p.level, xp = p.xp, xpToNext = p:GetXPToNext(), skillPoints = p.skillPoints,
+        accounts = p.accounts, needs = p.needs, hudSettings = p.hudSettings,
+        metadata = p.metadata, position = p.position,
+    })
+    BS.Emit('player:loaded', p)
+    BS.Emit('player:spawned', p)
+    BS.Ready = true
+end
+
 FSX.on('player.loaded', function(e)
-    local src = e and e.source
+    local src = e and tonumber(e.source)
     local actor = e and e.actor
     if not src or not actor then return end
+    if isPlayerChoosing(src) then
+        pendingLoads[src] = { actor = actor, enteredAt = os.time() }
+        return
+    end
     CreateThread(function()
-        local p = BS.CreatePlayerFromFsx(src, actor)
-        if not p then return end
-        TriggerClientEvent(BS.Events.PlayerLoaded, src, {
-            charId = p.charId, fsxCharId = p.fsxCharId, name = p.name,
-            firstName = p.firstName, lastName = p.lastName, gender = p.gender,
-            classId = p.classId, class = { id = p.classId, label = p.class.label, stats = p.class.stats },
-            level = p.level, xp = p.xp, xpToNext = p:GetXPToNext(), skillPoints = p.skillPoints,
-            accounts = p.accounts, needs = p.needs, hudSettings = p.hudSettings,
-            metadata = p.metadata, position = p.position,
-        })
-        BS.Emit('player:loaded', p)
-        BS.Emit('player:spawned', p)
-        BS.Ready = true
+        finalizePlayerLoad(src, actor, { isNew = false, elapsedSec = 0 })
+    end)
+end)
+
+AddEventHandler('fsx_characters:selected', function(src, character, _place)
+    src = tonumber(src)
+    if not src then return end
+    local pending = pendingLoads[src]
+    pendingLoads[src] = nil
+    local actor = (pending and pending.actor) or (FSX and FSX.actor and FSX.actor(src))
+    if not actor then return end
+    local isNew = type(character) == 'table' and character.isNew == true
+    local elapsedSec = pending and math.max(0, os.time() - (pending.enteredAt or os.time())) or 0
+    CreateThread(function()
+        finalizePlayerLoad(src, actor, { isNew = isNew, elapsedSec = elapsedSec })
     end)
 end)
 
@@ -296,9 +366,14 @@ end)
 
 FSX.on('player.closed', function(e)
     if not e or not e.source then return end
+    pendingLoads[tonumber(e.source)] = nil
     CreateThread(function()
         BS.UnloadPlayer(e.source, e.reason or 'fsx_closed')
     end)
+end)
+
+AddEventHandler('playerDropped', function()
+    pendingLoads[tonumber(source)] = nil
 end)
 
 CreateThread(function()

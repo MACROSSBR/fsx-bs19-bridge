@@ -30,17 +30,57 @@ end
 
 local function ensureCatalog()
     if CatalogCache then return CatalogCache end
-    local anyPlayer = FSX.players and FSX.players()
-    if anyPlayer and anyPlayer[1] then
-        local cat = FSX.inventory.catalog(anyPlayer[1].actor)
-        if cat and cat.items then
-            CatalogCache = cat
-            for _, it in ipairs(cat.items) do
-                ItemById[it.id] = it
-            end
+    local ok, cat = pcall(function()
+        return FSX.inventory.catalog()
+    end)
+    if (not ok or not cat or not cat.items) and FSX.players then
+        local anyPlayer = FSX.players()
+        if anyPlayer and anyPlayer[1] then
+            ok, cat = pcall(function()
+                return FSX.inventory.catalog(anyPlayer[1].actor)
+            end)
+        end
+    end
+    if ok and cat and cat.items then
+        CatalogCache = cat
+        for _, it in ipairs(cat.items) do
+            ItemById[it.id] = it
         end
     end
     return CatalogCache
+end
+
+local function prettifyId(id)
+    local s = tostring(id or 'item'):gsub('[_%-]+', ' '):gsub('^%l', string.upper)
+    return s
+end
+
+local function resolveItemLabel(rawId)
+    if rawId == nil or rawId == '' then return 'Item' end
+    local sid = sanitizeId(rawId)
+    ensureCatalog()
+    local fsxIt = ItemById[sid]
+    if fsxIt and type(fsxIt.label) == 'string' and fsxIt.label ~= '' then
+        return fsxIt.label
+    end
+    local defs = Items and Items.Definitions
+    if defs then
+        local d = defs[rawId] or defs[sid]
+        if d and type(d.label) == 'string' and d.label ~= '' then
+            return d.label
+        end
+    end
+    return prettifyId(rawId)
+end
+
+local function resolveItemDef(rawId)
+    if rawId == nil then return nil end
+    local sid = sanitizeId(rawId)
+    ensureCatalog()
+    if ItemById[sid] then return ItemById[sid] end
+    local defs = Items and Items.Definitions
+    if defs then return defs[rawId] or defs[sid] end
+    return nil
 end
 
 local function listBag(actor)
@@ -66,6 +106,7 @@ end
 
 -- Core item operations
 local function GiveItem(src, itemId, count, meta)
+    local rawId = itemId
     local actor = actorOf(src)
     count = math.max(1, math.floor(tonumber(count) or 1))
     itemId = sanitizeId(itemId)
@@ -83,7 +124,8 @@ local function GiveItem(src, itemId, count, meta)
         }, opId)
     end)
     if receipt and receipt.status == 'committed' then
-        return true, receipt.result
+        -- Upstream bs_inventory contract: returns (true, itemLabel)
+        return true, resolveItemLabel(rawId)
     end
     return false, (receipt and receipt.reason) or (err and err.code) or 'failed'
 end
@@ -374,13 +416,83 @@ exports('WipeInventory', WipeInventory)
 exports('DropAtFeet', DropAtFeet)
 exports('Refresh', function() return true end)
 
-exports('GetItem', function(id) ensureCatalog(); return ItemById[sanitizeId(id)] end)
-exports('GetItems', function() ensureCatalog(); return ItemById end)
-exports('ItemLabel', function(id) ensureCatalog(); local it = ItemById[sanitizeId(id)]; return it and it.label or tostring(id) end)
+exports('GetItem', resolveItemDef)
+exports('GetItems', function()
+    ensureCatalog()
+    local out = {}
+    if Items and Items.Definitions then
+        for k, v in pairs(Items.Definitions) do out[k] = v end
+    end
+    for k, v in pairs(ItemById) do out[k] = v end
+    return out
+end)
+exports('ItemLabel', resolveItemLabel)
 exports('ItemDescription', function() return '' end)
 exports('ItemBlurb', function() return '' end)
-exports('ItemForWeapon', function() return nil end)
-exports('AmmoItemFor', function(id) ensureCatalog(); local it = ItemById[sanitizeId(id)]; return it and it.weapon and it.weapon.ammoItem or nil end)
+local function resolveItemForWeapon(model)
+    if not model then return nil end
+    local isStr = type(model) == 'string'
+    local upper = isStr and model:upper() or nil
+    local defs = Items and Items.Definitions
+    if defs then
+        for name, def in pairs(defs) do
+            local w = def.data and def.data.weapon
+            if type(w) == 'string' then
+                if isStr and w:upper() == upper then
+                    return name
+                elseif not isStr and GetHashKey(w) == model then
+                    return name
+                end
+            end
+        end
+    end
+    ensureCatalog()
+    for id, it in pairs(ItemById) do
+        local wh = it.weapon and it.weapon.hash
+        if type(wh) == 'string' then
+            if isStr and wh:upper() == upper then
+                return id
+            elseif not isStr and GetHashKey(wh) == model then
+                return id
+            end
+        end
+    end
+    return nil
+end
+
+local function resolveAmmoItemFor(modelOrItem)
+    if not modelOrItem then return nil end
+    ensureCatalog()
+    if type(modelOrItem) == 'string' then
+        local direct = ItemById[sanitizeId(modelOrItem)]
+        if direct and direct.weapon and direct.weapon.ammoItem then
+            return direct.weapon.ammoItem
+        end
+    end
+    local isStr = type(modelOrItem) == 'string'
+    local upper = isStr and modelOrItem:upper() or nil
+    local defs = Items and Items.Definitions
+    if defs then
+        for name, def in pairs(defs) do
+            local list = def.data and def.data.ammoFor
+            if type(list) == 'table' then
+                for _, w in ipairs(list) do
+                    if type(w) == 'string' then
+                        if isStr and w:upper() == upper then
+                            return name
+                        elseif not isStr and GetHashKey(w) == modelOrItem then
+                            return name
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+exports('ItemForWeapon', resolveItemForWeapon)
+exports('AmmoItemFor', resolveAmmoItemFor)
 
 exports('RegisterContainer', RegisterContainer)
 exports('GrantContainer', function() return true end)
@@ -499,3 +611,11 @@ exports('WeaponTransfer', function() return false end)
 exports('UpdateWeaponProfile', function() return false end)
 exports('WeaponWorkshop', function() return false end)
 exports('WeaponCosmetic', function() return false end)
+
+-- Service contract (parity with upstream bs_inventory/server/sv_items.lua).
+if BS and BS.Provide then
+    BS.Provide('inventory', {
+        'GiveItem', 'RemoveItem', 'CountItem', 'Refresh',
+        'WipeInventory', 'ItemForWeapon', 'RegisterContainer', 'ContainerHasItems',
+    })
+end

@@ -27,6 +27,10 @@ exports('GetPlayerSummary', function(src)
     }
 end)
 
+exports('GetMoney', function(src, account)
+    local p = BS.Players[tonumber(src)]
+    return p and p:GetMoney(account or 'cash') or 0
+end)
 exports('AddMoney', function(src, account, amount, reason)
     local p = BS.Players[tonumber(src)]
     return p and p:AddMoney(account, amount, reason) or false
@@ -345,3 +349,14 @@ exports('LinkRecover', function() return false end)
 exports('ConfigExt', function() return {} end)
 exports('SecureLog', function() return {} end)
 exports('SecureEvent', function() return false end)
+
+-- Persist HUD layout preferences from native bs_ui Settings / /hud command.
+if BSB and BSB.RegisterCallback then
+    BSB.RegisterCallback('core:saveHudSettings', function(src, settings)
+        local p = BS.Players[tonumber(src)]
+        if not p or type(settings) ~= 'table' then return { ok = false } end
+        p:SetHudSettings(settings)
+        p:Save(true)
+        return { ok = true }
+    end)
+end

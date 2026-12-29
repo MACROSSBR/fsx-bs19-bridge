@@ -12,8 +12,8 @@ Config.Bridge = {
     defaultBucket = 0,
     -- Maximum JSON size allowed in FSX item_instances metadata.
     maxItemMetadataBytes = 1024,
-    -- Use fsx_lib toast notifications when available.
-    useFsxLibNotify = true,
+    -- Native bs_ui handles bs:ui:notify directly with BS19 styling and audio (no duplicate fsx_lib toasts).
+    useFsxLibNotify = false,
     -- Data namespace used by BS19 metadata keys on FSX character_data.
     metaNamespace = 'bs_core',
 }

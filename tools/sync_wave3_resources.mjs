@@ -2,11 +2,11 @@
 // Reproducibly deploys Onda 3 BS19 resources (20 active [beyond] + 2 [third-party])
 // into server-data/resources/ without mutating upstream/bs19.
 //
-// Explicitly excluded (4):
+// Explicitly excluded (3):
 //   - bs_multichar  (replaced by fsx_characters + fsx_appearance)
-//   - bs_ui         (replaced by fsx_hud + fsx_lib)
 //   - bs_esx_bridge (legacy ESX inbound shim)
 //   - bs_fpdebug    (dev-only debug tool)
+// Note: bs_ui is deployed in Wave 1 with external-HUD mode so nodes & BS19 menus share i18n/assets while fsx_hud stays active.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,11 +62,15 @@ function patchFile(filePath, label, transform) {
 function main() {
     const patches = [];
 
-    // 1. Re-sync updated oxmysql & bs_core into server-data/resources/
-    copyDirClean(
-        path.join(ROOT, 'packages', 'fsx_oxmysql_sqlite'),
-        path.join(SERVER_RES, 'oxmysql')
-    );
+    // 1. Re-sync updated oxmysql (preserving oxmysql/data/*.sqlite3*) & bs_core into server-data/resources/
+    const oxSrc = path.join(ROOT, 'packages', 'fsx_oxmysql_sqlite');
+    const oxDst = path.join(SERVER_RES, 'oxmysql');
+    fs.mkdirSync(oxDst, { recursive: true });
+    fs.copyFileSync(path.join(oxSrc, 'fxmanifest.lua'), path.join(oxDst, 'fxmanifest.lua'));
+    for (const sub of ['lib', 'server', 'tests']) {
+        const s = path.join(oxSrc, sub);
+        if (fs.existsSync(s)) copyDirClean(s, path.join(oxDst, sub));
+    }
     copyDirClean(
         path.join(ROOT, 'packages', 'fsx_bs19_bridge', 'resources', '[fsx_bs19_bridge]', 'bs_core'),
         path.join(SERVER_RES, '[fsx_bs19_bridge]', 'bs_core')
@@ -132,11 +136,173 @@ function main() {
             )
     ));
 
+    // 4c. bs_admin/config/config_admin.lua: expand unified F10 vehicle catalog for full server testing
+    patches.push(patchFile(
+        path.join(wave3Dir, 'bs_admin', 'config', 'config_admin.lua'),
+        'bs_admin/config_admin.lua -> expanded 46-vehicle catalog across 7 categories',
+        content => content.replace(
+            /Admin\.Vehicles = \{[\s\S]*?\r?\n\}\r?\n\r?\n-- Flat model to entry lookup/,
+            `Admin.Vehicles = {
+    {
+        label = 'Off-road & Survival',
+        items = {
+            { label = 'Sandking',     model = 'sandking'  },
+            { label = 'Kamacho',      model = 'kamacho'   },
+            { label = 'Rebel',        model = 'rebel'     },
+            { label = 'Bodhi',        model = 'bodhi'     },
+            { label = 'Mesa (Off-road)', model = 'mesa3'  },
+            { label = 'Dubsta 6x6',   model = 'dubsta3'   },
+            { label = 'Caracara 4x4', model = 'caracara2' },
+            { label = 'Brawler',      model = 'brawler'   },
+            { label = 'Riata',        model = 'riata'     },
+            { label = 'Blazer ATV',   model = 'blazer'    },
+        },
+    },
+    {
+        label = 'Apocalyptic (Chadada Pack)',
+        items = {
+            { label = 'Bodhi (apoc)',           model = 'bodhi2'      },
+            { label = 'Flatbed (apoc)',         model = 'flatbed'     },
+            { label = 'Wastelander (apoc)',     model = 'wastelander' },
+            { label = 'Dozer / Dloader (apoc)', model = 'dloader'     },
+        },
+    },
+    {
+        label = 'Motorcycles & Dirtbikes',
+        items = {
+            { label = 'Sanchez',  model = 'sanchez'  },
+            { label = 'BF400',    model = 'bf400'    },
+            { label = 'Manchez',  model = 'manchez'  },
+            { label = 'Enduro',   model = 'enduro'   },
+            { label = 'Bati 801', model = 'bati'     },
+            { label = 'Hakuchou', model = 'hakuchou' },
+        },
+    },
+    {
+        label = 'Civilian, Sports & Muscle',
+        items = {
+            { label = 'Kuruma',         model = 'kuruma'    },
+            { label = 'Kuruma (Armored)', model = 'kuruma2' },
+            { label = 'Sultan',         model = 'sultan'    },
+            { label = 'Elegy RH8',      model = 'elegy'     },
+            { label = 'Dominator',      model = 'dominator' },
+            { label = 'Duke O\\'Death',  model = 'dukes2'    },
+            { label = 'Buffalo S',      model = 'buffalo2'  },
+            { label = 'Jester',         model = 'jester'    },
+        },
+    },
+    {
+        label = 'SUVs, Vans & Utility',
+        items = {
+            { label = 'Granger',      model = 'granger'  },
+            { label = 'Dubsta',       model = 'dubsta'   },
+            { label = 'Patriot',      model = 'patriot'  },
+            { label = 'Rumpo Custom', model = 'rumpo3'   },
+            { label = 'Burrito',      model = 'burrito3' },
+            { label = 'Mule Truck',   model = 'mule'     },
+        },
+    },
+    {
+        label = 'Emergency & Military',
+        items = {
+            { label = 'Insurgent',        model = 'insurgent'  },
+            { label = 'Insurgent Pickup', model = 'insurgent2' },
+            { label = 'Ambulance',        model = 'ambulance'  },
+            { label = 'Police Cruiser',   model = 'police'     },
+            { label = 'FIB Granger',      model = 'fbi2'       },
+            { label = 'Barracks',         model = 'barracks'   },
+            { label = 'Crusader',         model = 'crusader'   },
+        },
+    },
+    {
+        label = 'Helicopters & Boats',
+        items = {
+            { label = 'Buzzard (Unarmed)', model = 'buzzard2' },
+            { label = 'Frogger',           model = 'frogger'  },
+            { label = 'Maverick',          model = 'maverick' },
+            { label = 'Dinghy',            model = 'dinghy'   },
+            { label = 'Seashark',          model = 'seashark' },
+        },
+    },
+}
+
+-- Flat model to entry lookup`
+        )
+    ));
+
+    // 4d. bs_guard/server/sv_core.lua: exempt players while fsx:choosing is active and grant grace on fsx_characters:selected
+    patches.push(patchFile(
+        path.join(wave3Dir, 'bs_guard', 'server', 'sv_core.lua'),
+        'bs_guard/sv_core.lua -> exempt fsx:choosing and grant grace on fsx_characters:selected',
+        content => content
+            .replace(
+                /function G\.inGrace\(src\)\r?\n\s*local j = G\.joinedAt\[src\]\r?\n\s*return j ~= nil and now\(\) - j < \(Guard\.Settings\.joinGraceMs or 20000\)\r?\nend/,
+                `local function isChoosing(src)\n    local ok, v = pcall(function()\n        local p = Player(src)\n        return p and p.state and p.state['fsx:choosing'] == true\n    end)\n    return ok and v == true\nend\n\nfunction G.inGrace(src)\n    if isChoosing(src) then return true end\n    local j = G.joinedAt[src]\n    return j ~= nil and now() - j < (Guard.Settings.joinGraceMs or 20000)\nend`
+            )
+            .replace(
+                /if G\.isExempt\(src\) then return false end/,
+                `if G.isExempt(src) then return false end\n    if isChoosing(src) then return false end`
+            )
+            .replace(
+                /RegisterNetEvent\('bs:characters:spawned', function\(\)\r?\n\s*local s = source\r?\n\s*G\.joinedAt\[s\] = now\(\)\r?\n\s*G\.Allow\(s, 'teleport', Guard\.Settings\.joinGraceMs or 20000\)\r?\nend\)/,
+                `RegisterNetEvent('bs:characters:spawned', function()\n    local s = source\n    G.joinedAt[s] = now()\n    G.Allow(s, 'teleport', Guard.Settings.joinGraceMs or 20000)\nend)\nAddEventHandler('fsx_characters:selected', function(src)\n    local s = tonumber(src)\n    if not s then return end\n    G.joinedAt[s] = now()\n    G.Allow(s, 'teleport', Guard.Settings.joinGraceMs or 20000)\nend)`
+            )
+    ));
+
+    // 4e. bs_events/config/config_events.lua: map Horde targets to real safezone IDs present in bs_zombies/config/config_zones.lua
+    patches.push(patchFile(
+        path.join(wave3Dir, 'bs_events', 'config', 'config_events.lua'),
+        'bs_events/config_events.lua -> map horde targets to real safezones',
+        content => content
+            .replace(/target = 'sandy_camp'/, "target = 'military'")
+            .replace(/target = 'post_apocalyptic_airbase'/, "target = 'rebels'")
+    ));
+
+    // 4f. bs_events/server/sv_events.lua: enable atOk=true on horde and fallback cleanly when safezone ID is missing
+    patches.push(patchFile(
+        path.join(wave3Dir, 'bs_events', 'server', 'sv_events.lua'),
+        'bs_events/sv_events.lua -> horde atOk=true and safezone fallback',
+        content => content.replace(
+            /EV\.Kinds\.horde = \{\r?\n\s*usesCrates = false,\r?\n\s*start = function\(ev\)\r?\n\s*local cfg = Events\.Horde\r?\n\s*if not cfg\.enabled then return false, 'disabled' end\r?\n\s*if not zombiesUp\(\) then return false, 'bs_zombies is not running' end\r?\n\s*local region = pick\(cfg\.regions\)\r?\n\s*local zone\r?\n\s*for _, z in ipairs\(EV\.SafeZones\(\)\) do if z\.id == region\.target then zone = z end end\r?\n\s*if not zone then return false, 'safe zone ' \.\. tostring\(region\.target\) \.\. ' not found' end\r?\n\r?\n\s*local dx, dy = region\.from\.x - zone\.x, region\.from\.y - zone\.y\r?\n\s*local len = math\.max\(1\.0, math\.sqrt\(dx \* dx \+ dy \* dy\)\)\r?\n\s*local edge = \(zone\.padded or zone\.radius\) \+ \(cfg\.outskirts or 30\.0\)\r?\n\s*ev\.target = \{ x = zone\.x \+ dx \/ len \* edge, y = zone\.y \+ dy \/ len \* edge, z = region\.from\.z \}\r?\n\s*ev\.from = region\.from\r?\n\s*ev\.label = region\.label\r?\n\s*ev\.zoneLabel = zone\.label/,
+            `EV.Kinds.horde = {
+    usesCrates = false,
+    atOk = true,
+    start = function(ev, opts)
+        local cfg = Events.Horde
+        if not cfg.enabled then return false, 'disabled' end
+        if not zombiesUp() then return false, 'bs_zombies is not running' end
+        local region, zone
+        if opts and opts.at then
+            local a = math.random() * math.pi * 2
+            local fromPos = vector3(opts.at.x + math.cos(a) * 120.0, opts.at.y + math.sin(a) * 120.0, opts.at.z)
+            ev.target = { x = opts.at.x, y = opts.at.y, z = opts.at.z }
+            ev.from = fromPos
+            ev.label = 'loc:ev.admin_pos'
+            ev.zoneLabel = 'loc:ev.admin_pos'
+            region = { from = fromPos, label = 'loc:ev.admin_pos' }
+            zone = { label = 'loc:ev.admin_pos' }
+        else
+            region = pick(cfg.regions)
+            local zones = EV.SafeZones() or {}
+            for _, z in ipairs(zones) do if z.id == region.target then zone = z end end
+            if not zone then zone = zones[1] end
+            if not zone then return false, 'safe zone ' .. tostring(region.target) .. ' not found' end
+            local dx, dy = region.from.x - zone.x, region.from.y - zone.y
+            local len = math.max(1.0, math.sqrt(dx * dx + dy * dy))
+            local edge = (zone.padded or zone.radius) + (cfg.outskirts or 30.0)
+            ev.target = { x = zone.x + dx / len * edge, y = zone.y + dy / len * edge, z = region.from.z }
+            ev.from = region.from
+            ev.label = region.label
+            ev.zoneLabel = zone.label
+        end`
+        )
+    ));
+
     console.log(JSON.stringify({
         ok: true,
         wave3Deployed: WAVE3_BEYOND.length,
         thirdPartyDeployed: THIRD_PARTY.length,
-        excluded: ['bs_multichar', 'bs_ui', 'bs_esx_bridge', 'bs_fpdebug'],
+        excluded: ['bs_multichar', 'bs_esx_bridge', 'bs_fpdebug'],
         patches,
     }, null, 2));
 }

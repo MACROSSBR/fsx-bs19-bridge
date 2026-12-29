@@ -156,11 +156,12 @@ test('Deployment Integrity: server.cfg load order, dependencies, and @resource/p
     const orderIdx = new Map();
     ensured.forEach((name, i) => orderIdx.set(name, i));
 
-    // 3. Verify existence, dependency order, and @resource/path includes
+    // 3. Verify existence, dependency order, server_only safety, and @resource/path includes
     const missingRes = [];
     const badOrder = [];
+    const badServerOnlyDeps = [];
     const missingIncludes = [];
-
+    const manifests = new Map();
     for (const res of ensured) {
         const resDir = resMap.get(res);
         if (!resDir) {
@@ -169,7 +170,13 @@ test('Deployment Integrity: server.cfg load order, dependencies, and @resource/p
         }
         const mfPath = path.join(resDir, 'fxmanifest.lua');
         assert.ok(fs.existsSync(mfPath), `${res} missing fxmanifest.lua`);
-        const mfNoComments = fs.readFileSync(mfPath, 'utf8').replace(/--[^\n]*/g, '');
+        manifests.set(res, fs.readFileSync(mfPath, 'utf8').replace(/--[^\n]*/g, ''));
+    }
+
+    for (const res of ensured) {
+        const mfNoComments = manifests.get(res);
+        if (!mfNoComments) continue;
+        const hasClient = /\b(?:client_script|client_scripts|ui_page|shared_script|shared_scripts)\b/.test(mfNoComments);
 
         // Dependencies
         const depSet = new Set();
@@ -181,6 +188,10 @@ test('Deployment Integrity: server.cfg load order, dependencies, and @resource/p
             if (dep.startsWith('/')) continue; // e.g. /onesync
             if (!orderIdx.has(dep) || orderIdx.get(dep) >= orderIdx.get(res)) {
                 badOrder.push(`${res} requires ${dep} before it`);
+            }
+            const depMf = manifests.get(dep);
+            if (hasClient && depMf && /\bserver_only\s+['"](?:yes|true)['"]/i.test(depMf)) {
+                badServerOnlyDeps.push(`${res} (client-bearing) depends on server_only ${dep}`);
             }
         }
 
@@ -202,5 +213,123 @@ test('Deployment Integrity: server.cfg load order, dependencies, and @resource/p
 
     assert.deepEqual(missingRes, [], `Missing ensured resources: ${missingRes.join(', ')}`);
     assert.deepEqual(badOrder, [], `Dependency order violations: ${badOrder.join('; ')}`);
+    assert.deepEqual(badServerOnlyDeps, [], `Client-bearing resources depend on server_only: ${badServerOnlyDeps.join('; ')}`);
     assert.deepEqual(missingIncludes, [], `Missing @includes: ${missingIncludes.join('; ')}`);
+});
+
+test('Character Creator Protection: deferred boot, needs compensation, idle cam reset, and bs_guard exemption', () => {
+    const srcCore = path.join(ROOT, 'packages', 'fsx_bs19_bridge', 'resources', '[fsx_bs19_bridge]', 'bs_core');
+    const dstCore = path.join(RESOURCES_DIR, '[fsx_bs19_bridge]', 'bs_core');
+
+    for (const base of [srcCore, dstCore]) {
+        const svPlayer = fs.readFileSync(path.join(base, 'server', 'sv_player.lua'), 'utf8');
+        assert.match(svPlayer, /fsx:choosing/, `${base}: sv_player.lua should defer on fsx:choosing`);
+        assert.match(svPlayer, /fsx_characters:selected/, `${base}: sv_player.lua should handle fsx_characters:selected`);
+        assert.match(svPlayer, /CompensateCreatorTime/, `${base}: sv_player.lua should call CompensateCreatorTime`);
+
+        const svNeeds = fs.readFileSync(path.join(base, 'server', 'sv_needs.lua'), 'utf8');
+        assert.match(svNeeds, /function Needs\.CompensateCreatorTime\b/, `${base}: sv_needs.lua should define Needs.CompensateCreatorTime`);
+
+        const clBridge = fs.readFileSync(path.join(base, 'client', 'cl_bridge.lua'), 'utf8');
+        assert.match(clBridge, /InvalidateIdleCam\(\)/, `${base}: cl_bridge.lua should call InvalidateIdleCam()`);
+        assert.match(clBridge, /InvalidateVehicleIdleCam\(\)/, `${base}: cl_bridge.lua should call InvalidateVehicleIdleCam()`);
+    }
+
+    const guardCore = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave3]', 'bs_guard', 'server', 'sv_core.lua'), 'utf8');
+    assert.match(guardCore, /fsx:choosing/, 'deployed bs_guard/server/sv_core.lua should check fsx:choosing');
+    assert.match(guardCore, /fsx_characters:selected/, 'deployed bs_guard/server/sv_core.lua should handle fsx_characters:selected');
+
+    const syncWave3 = fs.readFileSync(path.join(ROOT, 'packages', 'fsx_bs19_bridge', 'tools', 'sync_wave3_resources.mjs'), 'utf8');
+    assert.match(syncWave3, /bs_guard\/sv_core\.lua/, 'sync_wave3_resources.mjs should patch bs_guard/server/sv_core.lua');
+});
+
+test('Hybrid BS19 Architecture: native bs_inventory SQLite tables, FSX.money trade, native bs_ui, and horde fixes', () => {
+    // 1. SQLite native BS19 inventory tables + grid columns + bool coercion
+    const db = createOxmysqlSqlite(':memory:', { boolColumnsPath: BOOL_PATH });
+    db.applySchemaFile(SCHEMA_PATH);
+    const invId = db.insert_async(
+        "INSERT INTO `bs_inventories` (`owner_type`, `owner_id`, `label`) VALUES ('character', '1', 'Bag')"
+    );
+    const rowId = db.insert_async(
+        "INSERT INTO `bs_inventory_items` (`inventory_id`, `item`, `amount`, `slot_x`, `slot_y`, `grid_x`, `grid_y`, `rotated`) VALUES (?, 'assault_rifle', 1, 41, 0, 1, 2, ?)",
+        [invId, true]
+    );
+    const itemRow = db.single_async('SELECT `item`, `slot_x`, `grid_x`, `grid_y`, `rotated` FROM `bs_inventory_items` WHERE `id` = ?', [rowId]);
+    assert.equal(itemRow.item, 'assault_rifle');
+    assert.equal(itemRow.slot_x, 41);
+    assert.equal(itemRow.grid_x, 1);
+    assert.equal(itemRow.grid_y, 2);
+    assert.strictEqual(itemRow.rotated, true);
+
+    db.update_async(
+        "INSERT INTO `bs_item_definitions` (`name`, `label`, `usable`) VALUES ('water_bottle', 'Water bottle', ?) ON DUPLICATE KEY UPDATE `usable` = VALUES(`usable`)",
+        [true]
+    );
+    assert.strictEqual(db.scalar_async("SELECT `usable` FROM `bs_item_definitions` WHERE `name` = 'water_bottle'"), true);
+    db.close();
+
+    // 2. Deployed bs_ui has full native BS19 HUD enabled
+    const uiCfg = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave1]', 'bs_ui', 'config', 'config_ui.lua'), 'utf8');
+    assert.match(uiCfg, /hudEnabled\s*=\s*true,/, 'bs_ui hudEnabled must be true');
+    assert.match(uiCfg, /hudProvider\s*=\s*'bs19',/, 'bs_ui hudProvider must be bs19');
+
+    // 3. Native bs_inventory deployed cleanly (no duplicate bridge shim, zero bs_characters SQL in sv_trade.lua)
+    assert.ok(fs.existsSync(path.join(RESOURCES_DIR, '[beyond_wave1]', 'bs_inventory', 'html', 'index.html')), 'native bs_inventory NUI missing');
+    assert.ok(!fs.existsSync(path.join(RESOURCES_DIR, '[fsx_bs19_bridge]', 'bs_inventory')), 'stale bridge bs_inventory shim must be removed');
+    assert.ok(!fs.existsSync(path.join(RESOURCES_DIR, '[fsx_bs19_bridge]', 'bs_fsx_items')), 'stale bs_fsx_items pack must be removed');
+    const svTrade = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave1]', 'bs_inventory', 'server', 'sv_trade.lua'), 'utf8');
+    assert.ok(!/bs_characters/i.test(svTrade), 'sv_trade.lua must not query or update bs_characters');
+    assert.match(svTrade, /exports\.bs_core:GetMoney/, 'sv_trade.lua must read authoritative cash via exports.bs_core:GetMoney');
+
+    // 4. Horde event targets and zhorde fallback patches active
+    const evCfg = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave3]', 'bs_events', 'config', 'config_events.lua'), 'utf8');
+    assert.ok(!/target = 'sandy_camp'/.test(evCfg), 'bs_events horde must not reference missing sandy_camp safezone');
+    assert.ok(!/target = 'post_apocalyptic_airbase'/.test(evCfg), 'bs_events horde must not reference missing post_apocalyptic_airbase safezone');
+    const evLua = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave3]', 'bs_events', 'server', 'sv_events.lua'), 'utf8');
+    assert.match(evLua, /EV\.Kinds\.horde\s*=\s*\{[\s\S]*?atOk\s*=\s*true/, 'bs_events horde must set atOk = true');
+    const dirLua = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave1]', 'bs_zombies', 'server', 'sv_director.lua'), 'utf8');
+    assert.match(dirLua, /admin_horde/, 'bs_zombies zhorde must include admin_horde fallback');
+
+    // 5. bs_core parity: GetMoney export, core:saveHudSettings callback, useFsxLibNotify = false
+    const coreExports = fs.readFileSync(path.join(RESOURCES_DIR, '[fsx_bs19_bridge]', 'bs_core', 'server', 'sv_exports.lua'), 'utf8');
+    assert.match(coreExports, /exports\('GetMoney'/, 'bs_core must export GetMoney');
+    assert.match(coreExports, /core:saveHudSettings/, 'bs_core must register core:saveHudSettings callback');
+    const bridgeCfg = fs.readFileSync(path.join(RESOURCES_DIR, '[fsx_bs19_bridge]', 'bs_core', 'shared', 'sh_bridge_config.lua'), 'utf8');
+    assert.match(bridgeCfg, /useFsxLibNotify\s*=\s*false/, 'useFsxLibNotify must be false when native bs_ui runs');
+});
+
+test('Building Placement & Store: sparse Lua nil holes and SQLite DATETIME parseSqlTime', () => {
+    const db = createOxmysqlSqlite(':memory:', { boolColumnsPath: BOOL_PATH });
+    db.applySchemaFile(SCHEMA_PATH);
+
+    // Simulate bs_building/server/sv_main.lua:671 INSERT with faction_id = nil
+    const id = db.insert_async(
+        'INSERT INTO `bs_build_pieces` (`piece`,`faction_id`,`owner_char`,`x`,`y`,`z`,`h`,`health`,`built`,`deposited`,`data`) VALUES (?,?,?,?,?,?,?,?,0,?,?)',
+        { '1': 'wall', '3': 1, '4': -1450.5, '5': -1320.2, '6': 4.1, '7': 90.0, '8': 50, '9': '{}', '10': '{"tier":"wood"}' }
+    );
+    const row = db.single_async('SELECT * FROM `bs_build_pieces` WHERE `id` = ?', [id]);
+    assert.equal(row.piece, 'wall');
+    assert.strictEqual(row.faction_id, null);
+    assert.equal(row.owner_char, 1);
+    assert.equal(row.x, -1450.5);
+    assert.equal(row.built, false);
+
+    // Simulate Store.save UPDATE with code = nil and faction_id = nil
+    db.update_async(
+        'UPDATE `bs_build_pieces` SET `health`=?,`built`=?,`deposited`=?,`code`=?,`data`=?,`faction_id`=? WHERE `id`=?',
+        { '1': 500, '2': 1, '3': '{}', '5': '{"tier":"stone"}', '7': id }
+    );
+    const upd = db.single_async('SELECT * FROM `bs_build_pieces` WHERE `id` = ?', [id]);
+    assert.equal(upd.health, 500);
+    assert.strictEqual(upd.built, true);
+    assert.strictEqual(upd.code, null);
+    assert.equal(upd.data, '{"tier":"stone"}');
+    assert.strictEqual(upd.faction_id, null);
+    db.close();
+
+    // Deployed bs_building/server/sv_store.lua must include parseSqlTime for SQLite ISO DATETIME strings
+    const svStore = fs.readFileSync(path.join(RESOURCES_DIR, '[beyond_wave1]', 'bs_building', 'server', 'sv_store.lua'), 'utf8');
+    assert.match(svStore, /local function parseSqlTime\(/, 'bs_building/sv_store.lua must define parseSqlTime');
+    assert.match(svStore, /placedAt = parseSqlTime\(row\.placed_at\)/, 'Store.fromRow must use parseSqlTime(row.placed_at)');
+    assert.match(svStore, /Store\.bases\[row\.faction_id\] = parseSqlTime\(row\.last_visit\)/, 'bs_build_bases loader must use parseSqlTime(row.last_visit)');
 });

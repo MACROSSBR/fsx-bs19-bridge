@@ -4,6 +4,12 @@
     "scrapped",
     "world_spawn"
   ],
+  "bs_inventory_items": [
+    "rotated"
+  ],
+  "bs_item_definitions": [
+    "usable"
+  ],
   "bs_zombie_kills": [
     "headshot"
   ],

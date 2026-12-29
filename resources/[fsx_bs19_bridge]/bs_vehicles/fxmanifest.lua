@@ -10,7 +10,7 @@ lua54 'yes'
 name 'bs_vehicles'
 author 'FSX Community Bridge'
 description 'BS19 bs_vehicles hybrid adapter powered by FSX.vehicles + SQLite DayZ state'
-version '0.1.0-fsx'
+version '0.2.0-fsx'
 
 fsx_sdk '>=1.0.0 <2.0.0'
 fsx_requires { 'vehicles', 'inventory' }
